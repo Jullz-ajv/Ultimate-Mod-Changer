@@ -9,6 +9,9 @@ Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_RE
 - **Scroll más suave** en la lista de mods: al moverte con el D-pad, la lista desliza en vez de saltar de golpe.
 - **Rendimiento**: caché de medidas de texto (menos trabajo por frame → listas y grilla de personajes más ágiles).
 - **Barra de copia** más pulida: reflejo dorado en el relleno y porcentaje más grande y legible.
+- **Mensaje al guardar/abrir Smash** más claro: ya no dice "no pude lanzarlo"; si no puede abrir el juego, te invita a entrar a Smash.
+- **Elegir la skin de un slot**: dentro de un personaje, X cicla cuál skin queda cuando hay choque (reversible, solo desactiva, no borra).
+- **Ayuda en pantalla**: botón "?" en la cabecera con todos los controles (favoritos, buscar y renombrar incluidos).
 
 ## v3.1.3
 **Switch**

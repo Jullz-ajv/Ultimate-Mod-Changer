@@ -294,7 +294,7 @@ static string recorta(TTF_Font* f, const string& s, int maxw) {
 struct Hit { SDL_Rect r; int kind; int data; };
 static std::vector<Hit> g_hits;
 enum { HK_TAB = 1, HK_ROW, HK_BTN };
-enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO, BTN_GB_FOTO, BTN_USER_RENAME };
+enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO, BTN_GB_FOTO, BTN_USER_RENAME, BTN_AYUDA };
 
 // --- auto-actualizador ---
 #ifndef UMC_VER
@@ -337,6 +337,10 @@ static Uint32 g_trans_t = 0;        // momento del ultimo cambio de pantalla (pa
 static int g_fling_pant = -1;       // pantalla donde empezo el arrastre/inercia (para no "colarse" a otra)
 static double g_glide = 0;           // px de deslizamiento al scrollear con botones (decae a 0) -> scroll suave
 static int    g_scroll_vis = -1000000;  // g_scroll del frame previo, para detectar el salto de fila
+static string g_fix_pj;              // personaje del slot que estamos reasignando (elige-skin del choque)
+static int    g_fix_slot = -1;       // slot en reasignacion (para poder seguir ciclando con X)
+static bool   g_ayuda = false;       // overlay de ayuda (controles) visible
+static bool   g_ayuda_armed = false; // para no cerrar la ayuda con el mismo toque que la abrio
 
 // --- sonido: tick corto al moverse entre opciones (cola de audio SDL, sin libs extra) ---
 static SDL_AudioDeviceID g_audio = 0;
@@ -728,6 +732,16 @@ static void dibujar_header() {
         else { para(rx, ppy, ppw, ph, 8, {0, 0, 0, 90}); para_borde(rx, ppy, ppw, ph, 8, {255, 255, 255, 130}); }
         texto(f_tab, lbl, rx + (ppw + 8) / 2, cy0 - alto_texto(f_tab, lbl) / 2, on ? Col{0x24, 0x08, 0x08, 255} : C_TXT, 1);
         hit(rx, ppy, ppw + 8, ph, HK_BTN, k ? BTN_LANG_EN : BTN_LANG_ES);
+        rx -= 6;
+    }
+    // boton de ayuda (?) con todos los controles
+    {
+        int rw = ph;
+        rx -= 10; rx -= rw;
+        para(rx, ppy, rw, ph, 8, {0, 0, 0, 90});
+        para_borde(rx, ppy, rw, ph, 8, C_ORO);
+        texto(f_med, "?", rx + rw / 2, cy0 - alto_texto(f_med, "?") / 2, C_ORO, 1);
+        hit(rx, ppy, rw + 8, ph, HK_BTN, BTN_AYUDA);
         rx -= 6;
     }
     // lapiz para renombrar el perfil (pildora cuadrada, a la izquierda de ES/EN)
@@ -1412,7 +1426,7 @@ static void pant_char() {
     }
     auto& vs = occ[{g_pj_actual, g_sel}];
     dibujar_preview(1000, y0, 246, 320, (g_sel < 8 && !vs.empty()) ? mods[vs[0]].nombre : string());
-    dibujar_footer(Ts(S_FOOT_CHAR) + (g_idioma == L_ES ? "      X  resolver choque" : "      X  resolve clash"));
+    dibujar_footer(Ts(S_FOOT_CHAR) + (g_idioma == L_ES ? "      X  elegir skin del slot" : "      X  pick slot skin"));
 }
 
 static vector<int> efectos_de(const string& pj) {
@@ -1683,12 +1697,18 @@ static void accion_boton(int id) {
         }
         case BTN_UPDATE: flujo_update(); break;
         case BTN_GUARDAR: guardar_ui(); break;
-        case BTN_SMASH:
-            if (cambios) guardar_ui();
-            if (ws_activo != ws_editando) { activar_ws(ws_editando); avisar((g_idioma == L_ES ? "Smash cargara '" : "Smash will load '") + ws_editando + "'."); }
-            { Result rc = appletRequestLaunchApplication(0x01006A800016E000ULL, NULL);
-              if (R_FAILED(rc)) avisar(g_idioma == L_ES ? "Guardado. Abre Smash tu mismo (no puedo lanzarlo desde aqui)." : "Saved. Open Smash yourself (can't launch it from here)."); }
+        case BTN_SMASH: {
+            bool es = (g_idioma == L_ES);
+            bool okg = true;
+            if (cambios) okg = guardar_ui();                 // guardar_ui ya avisa si algo falla
+            if (okg) {
+                if (ws_activo != ws_editando) activar_ws(ws_editando);
+                Result rc = appletRequestLaunchApplication(0x01006A800016E000ULL, NULL);
+                if (R_SUCCEEDED(rc)) avisar(es ? "Guardado. Abriendo Smash..." : "Saved. Opening Smash...");
+                else                 avisar(es ? "Guardado. Entra a Smash para ver los cambios." : "Saved. Open Smash to see the changes.");
+            }
             break;
+        }
         case BTN_USER_PREV: case BTN_USER_NEXT:
             if (usuarios.size() > 1) {
                 int nu = (u_sel + (id == BTN_USER_NEXT ? 1 : (int)usuarios.size() - 1)) % (int)usuarios.size();
@@ -1707,6 +1727,7 @@ static void accion_boton(int id) {
                 avisar((g_idioma == L_ES ? "Perfil: " : "Profile: ") + usuarios[u_sel].nombre);
             }
             break;
+        case BTN_AYUDA: g_ayuda = true; g_ayuda_armed = false; break;
         case BTN_NINTENDO: avisar(cambiar_modo(false, g_idioma == L_EN)); break;
         case BTN_NEXTENDO: avisar(cambiar_modo(true, g_idioma == L_EN)); break;
         case BTN_SACAR: { int n = sacar_plugins(g_plug); avisar(std::to_string(n) + (g_idioma == L_ES ? " archivo(s) a _REVISAR_Y_BORRAR." : " file(s) moved to _REVISAR_Y_BORRAR.")); } break;
@@ -1922,6 +1943,50 @@ static void prog_carga(int done, int total) {
     SDL_RenderPresent(ren);
 }
 
+static void dibujar_ayuda() {
+    bool es = (g_idioma == L_ES);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 205);
+    SDL_Rect full{0, 0, W, H}; SDL_RenderFillRect(ren, &full);
+    int px = 80, py = 70, pw = W - 160, phh = H - 140;
+    para(px, py, pw, phh, 14, C_PANEL);
+    para_borde(px, py, pw, phh, 14, C_ORO);
+    texto(f_big, es ? "Controles" : "Controls", px + 36, py + 20, C_ORO, 0);
+    static const char* L_es[] = {
+        "A            abrir / marcar mod",
+        "B            volver",
+        "X            filtro  /  elegir skin del slot (dentro de un personaje)",
+        "Y            random  /  sacar plugins problematicos",
+        "ZL / ZR      cambiar de pestana",
+        "L / R        cambiar de consola (perfil)",
+        "Stick izq    favorito  /  cambiar orden",
+        "Stick der    buscar por nombre",
+        "+  guardar          -  idioma",
+        "Toca el lapiz:  renombrar el perfil",
+        "",
+        "Marcar NO aplica nada: recien al Guardar se escribe,",
+        "y Smash los carga la proxima vez que lo abras.", nullptr };
+    static const char* L_en[] = {
+        "A            open / toggle mod",
+        "B            back",
+        "X            filter  /  pick slot skin (inside a fighter)",
+        "Y            random  /  pull problem plugins",
+        "ZL / ZR      change tab",
+        "L / R        change console (profile)",
+        "Left stick   favorite  /  change order",
+        "Right stick  search by name",
+        "+  save             -  language",
+        "Tap the pencil:  rename the profile",
+        "",
+        "Marking applies nothing: only Save writes it,",
+        "and Smash loads it next time you open it.", nullptr };
+    const char** L = es ? L_es : L_en;
+    int ly = py + 76;
+    for (int i = 0; L[i]; i++) { texto(f_med, L[i], px + 40, ly, L[i][0] ? C_TXT : C_SUAVE, 0); ly += 34; }
+    texto(f_sml, es ? "Pulsa cualquier boton o toca para cerrar." : "Press any button or tap to close.",
+          px + pw / 2, py + phh - 32, C_SUAVE, 1);
+}
+
 static void render() {
     g_hits.clear();
     // scroll suave con botones (solo lista de mods): el salto de fila se vuelve deslizamiento
@@ -1970,6 +2035,7 @@ static void render() {
     }
     if (g_pick_dest) dibujar_pick_slot();   // selector de slot destino (encima de todo)
     if (g_cargando) dibujar_cargando();     // pantalla de carga mientras copia
+    if (g_ayuda) dibujar_ayuda();           // overlay de controles (encima de todo)
     SDL_RenderPresent(ren);
 }
 
@@ -2178,6 +2244,14 @@ int main(int argc, char** argv) {
         }
 
         int total = lista_total();
+        if (g_ayuda) {                                   // overlay de ayuda: cierra con cualquier boton o toque
+            HidTouchScreenState ts; int cnt = hidGetTouchScreenStates(&ts, 1) ? ts.count : 0;
+            if (cnt == 0) g_ayuda_armed = true;
+            if (kd != 0 || (g_ayuda_armed && cnt > 0)) { g_ayuda = false; g_dirty = true; }
+            if (g_dirty) { render(); g_dirty = false; }
+            svcSleepThread(16000000ULL);
+            continue;
+        }
         u64 dirs = HidNpadButton_AnyUp | HidNpadButton_AnyDown;
         u64 kdir = kd;
         if (kh & dirs) { rep++; if (rep > 18 && rep % 3 == 0) kdir |= (kh & dirs); } else rep = 0;
@@ -2252,13 +2326,22 @@ int main(int argc, char** argv) {
             else if (g_pant == P_PLUGINS) {   // dock: cambiar modo online sin tocar
                 bool next = modo_actual().find("NEXTENDO") == string::npos;
                 avisar(cambiar_modo(next, g_idioma == L_EN));
-            } else if (g_pant == P_CHAR && g_sel < 8) {   // resolver choque en 1 toque
+            } else if (g_pant == P_CHAR && g_sel < 8) {   // elegir cual skin queda en el slot (cicla, reversible)
+                vector<int> cand;
+                for (int i = 0; i < (int)mods.size(); i++)
+                    if (mods[i].slots.count({g_pj_actual, g_sel})) cand.push_back(i);
                 auto occ = ocupacion();
-                auto& v = occ[{g_pj_actual, g_sel}];
-                if (v.size() > 1) {
-                    for (size_t k = 1; k < v.size(); k++) marcados.erase(v[k]);
-                    cambios = true;
-                    avisar(g_idioma == L_ES ? "Choque resuelto: dejé 1 skin." : "Clash resolved: kept 1 skin.");
+                bool choque = occ[{g_pj_actual, g_sel}].size() > 1;
+                bool mid = (g_fix_pj == g_pj_actual && g_fix_slot == g_sel);
+                if (cand.size() > 1 && (choque || mid)) {
+                    int cur = -1;
+                    for (size_t k = 0; k < cand.size(); k++) if (marcados.count(cand[k])) { cur = (int)k; break; }
+                    int nxt = (cur + 1) % (int)cand.size();
+                    for (int c : cand) marcados.erase(c);     // desactiva (no borra) las otras de este slot
+                    marcados.insert(cand[nxt]);               // deja activa solo la elegida
+                    cambios = true; g_fix_pj = g_pj_actual; g_fix_slot = g_sel;
+                    avisar((g_idioma == L_ES ? "Queda: " : "Keeping: ") + mods[cand[nxt]].nombre +
+                           (g_idioma == L_ES ? "   (X para cambiar)" : "   (X to change)"));
                 }
             } else if (g_pant == P_SLOT) {   // mover esta skin a otro slot
                 cambiar_slot_abrir();
