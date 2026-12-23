@@ -3,6 +3,13 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v3.1.4
+**Switch**
+- **Renombrar perfiles**: toca el lápiz ✎ (o el propio texto "Perfil:") en la cabecera para ponerle un nombre a cada consola/cuenta con la que entras a los juegos ("wifisafe", "link", "mario"…). Se guarda en `sd:/switch/UltimateModChanger/perfiles.txt`; nombre vacío vuelve a "Consola XXXXX".
+- **Scroll más suave** en la lista de mods: al moverte con el D-pad, la lista desliza en vez de saltar de golpe.
+- **Rendimiento**: caché de medidas de texto (menos trabajo por frame → listas y grilla de personajes más ágiles).
+- **Barra de copia** más pulida: reflejo dorado en el relleno y porcentaje más grande y legible.
+
 ## v3.1.3
 **Switch**
 - **Arreglado el crash** al cambiar una skin de slot (pantalla negra / cierre). Causa: la copia corría en un hilo en segundo plano y chocaba con el acceso a la SD del hilo principal. Ahora la copia es sincrónica y segura.

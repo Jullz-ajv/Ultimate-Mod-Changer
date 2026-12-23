@@ -234,12 +234,15 @@ struct Mod {
 struct Usuario {
     string carpeta;  // ruta completa de la config
     string nombre;
+    string id;       // id de la cuenta (carpeta del usuario): clave del nombre que ponga el usuario
 };
 
 static vector<Mod> mods;
 static std::map<u64, int> por_hash;
 static vector<Usuario> usuarios;
 static int u_sel = 0;
+static std::map<string, string> g_nombres_perfil;   // id de cuenta -> nombre que puso el usuario
+static const string RUTA_PERFILES = string(ROOT) + "switch/UltimateModChanger/perfiles.txt";
 static vector<std::pair<string, string>> workspaces;  // nombre -> archivo
 static string ws_activo, ws_editando;
 static std::set<int> marcados;
@@ -556,8 +559,52 @@ static string crear_mod_cambia_slot(const string& mod, int from, int to) {
 }
 
 static string nombre_usuario(const string& id) {
-    // Sin nombres fijos: se muestra la consola por sus últimos dígitos.
+    auto it = g_nombres_perfil.find(id);
+    if (it != g_nombres_perfil.end() && !it->second.empty()) return it->second;
+    // Sin nombre puesto: se muestra la consola por sus últimos dígitos.
     return "Consola " + id.substr(id.size() > 5 ? id.size() - 5 : 0);
+}
+
+static void cargar_nombres_perfil() {
+    g_nombres_perfil.clear();
+    string s = leer(RUTA_PERFILES);
+    size_t i = 0;
+    while (i < s.size()) {
+        size_t fin = s.find('\n', i);
+        if (fin == string::npos) fin = s.size();
+        string ln = s.substr(i, fin - i);
+        i = fin + 1;
+        while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ')) ln.pop_back();
+        size_t tab = ln.find('\t');
+        if (tab != string::npos) {
+            string cid = ln.substr(0, tab), nom = ln.substr(tab + 1);
+            if (!cid.empty() && !nom.empty()) g_nombres_perfil[cid] = nom;
+        }
+    }
+}
+
+static void guardar_nombres_perfil() {
+    string s;
+    for (auto& kv : g_nombres_perfil) s += kv.first + "\t" + kv.second + "\n";
+    escribir(RUTA_PERFILES, s);
+}
+
+static string sanear_nombre(string n) {
+    for (char& c : n) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    size_t a = n.find_first_not_of(' '), b = n.find_last_not_of(' ');
+    if (a == string::npos) return string();
+    return n.substr(a, b - a + 1);
+}
+
+static void renombrar_usuario_actual(const string& nuevo) {
+    if (u_sel < 0 || u_sel >= (int)usuarios.size()) return;
+    const string& cid = usuarios[u_sel].id;
+    if (cid.empty()) return;
+    string n = sanear_nombre(nuevo);
+    if (n.empty()) g_nombres_perfil.erase(cid);
+    else g_nombres_perfil[cid] = n;
+    guardar_nombres_perfil();
+    usuarios[u_sel].nombre = nombre_usuario(cid);
 }
 
 static void cargar_usuarios() {
@@ -565,7 +612,7 @@ static void cargar_usuarios() {
     for (auto& u : listar(RUTA_CONFIG, true)) {
         for (auto& p : listar(RUTA_CONFIG + "/" + u, true)) {
             string rp = RUTA_CONFIG + "/" + u + "/" + p;
-            if (existe(rp + "/workspace_list") || existe(rp + "/presets")) usuarios.push_back({rp, nombre_usuario(u)});
+            if (existe(rp + "/workspace_list") || existe(rp + "/presets")) usuarios.push_back({rp, nombre_usuario(u), u});
         }
     }
 }
