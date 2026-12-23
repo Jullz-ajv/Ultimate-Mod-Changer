@@ -271,12 +271,18 @@ static void texto(TTF_Font* f, const string& s, int x, int y, Col c, int align =
     SDL_Rect dst{dx, y, w, h};
     SDL_RenderCopy(ren, t, &src, &dst);
 }
-static int ancho_texto(TTF_Font* f, const string& s) {
-    int w = 0, h = 0; TTF_SizeUTF8(f, s.c_str(), &w, &h); return w;
+// cache de medidas de texto: TTF_SizeUTF8 se llamaba muchas veces por frame para el layout
+static std::map<std::pair<TTF_Font*, string>, SDL_Point> g_medcache;
+static SDL_Point medir_texto(TTF_Font* f, const string& s) {
+    auto k = std::make_pair(f, s);
+    auto it = g_medcache.find(k);
+    if (it != g_medcache.end()) return it->second;
+    if (g_medcache.size() > 4000) g_medcache.clear();
+    int w = 0, h = 0; TTF_SizeUTF8(f, s.c_str(), &w, &h);
+    SDL_Point p{w, h}; g_medcache[k] = p; return p;
 }
-static int alto_texto(TTF_Font* f, const string& s) {
-    int w = 0, h = 0; TTF_SizeUTF8(f, s.c_str(), &w, &h); return h;
-}
+static int ancho_texto(TTF_Font* f, const string& s) { return medir_texto(f, s).x; }
+static int alto_texto(TTF_Font* f, const string& s) { return medir_texto(f, s).y; }
 static string recorta(TTF_Font* f, const string& s, int maxw) {
     if (ancho_texto(f, s) <= maxw) return s;
     string r = s;
@@ -288,7 +294,7 @@ static string recorta(TTF_Font* f, const string& s, int maxw) {
 struct Hit { SDL_Rect r; int kind; int data; };
 static std::vector<Hit> g_hits;
 enum { HK_TAB = 1, HK_ROW, HK_BTN };
-enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO, BTN_GB_FOTO };
+enum { BTN_GUARDAR = 1, BTN_SMASH, BTN_USER_PREV, BTN_USER_NEXT, BTN_NINTENDO, BTN_NEXTENDO, BTN_SACAR, BTN_LANG_ES, BTN_LANG_EN, BTN_UPDATE, BTN_SONIDO, BTN_GB_FOTO, BTN_USER_RENAME };
 
 // --- auto-actualizador ---
 #ifndef UMC_VER
@@ -329,6 +335,8 @@ static Uint32 g_sel_t = 0;          // instante del ultimo cambio de seleccion (
 static double g_ul_x = -1, g_ul_w = 0;   // subrayado dorado deslizante de las pestanas (posicion animada)
 static Uint32 g_trans_t = 0;        // momento del ultimo cambio de pantalla (para el fundido)
 static int g_fling_pant = -1;       // pantalla donde empezo el arrastre/inercia (para no "colarse" a otra)
+static double g_glide = 0;           // px de deslizamiento al scrollear con botones (decae a 0) -> scroll suave
+static int    g_scroll_vis = -1000000;  // g_scroll del frame previo, para detectar el salto de fila
 
 // --- sonido: tick corto al moverse entre opciones (cola de audio SDL, sin libs extra) ---
 static SDL_AudioDeviceID g_audio = 0;
@@ -722,12 +730,26 @@ static void dibujar_header() {
         hit(rx, ppy, ppw + 8, ph, HK_BTN, k ? BTN_LANG_EN : BTN_LANG_ES);
         rx -= 6;
     }
-    // Perfil: Consola X (a la izquierda de ES/EN)
+    // lapiz para renombrar el perfil (pildora cuadrada, a la izquierda de ES/EN)
+    if (!usuarios.empty()) {
+        int rw = ph;
+        rx -= 10; rx -= rw;
+        para(rx, ppy, rw, ph, 8, {0, 0, 0, 90});
+        para_borde(rx, ppy, rw, ph, 8, C_ORO);
+        int ix = rx + rw / 2, iy = cy0;                 // dibujo simple de lapiz
+        thickLineRGBA(ren, ix - 7, iy + 7, ix + 5, iy - 5, 4, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+        filledTrigonRGBA(ren, ix + 4, iy - 4, ix + 9, iy - 1, ix + 1, iy - 9, C_ORO.r, C_ORO.g, C_ORO.b, 255);
+        hit(rx, ppy, rw + 8, ph, HK_BTN, BTN_USER_RENAME);
+        rx -= 6;
+    }
+    // Perfil: Consola X (a la izquierda del lapiz); el texto tambien renombra al tocarlo
     if (!usuarios.empty()) {
         rx -= 12;
         string pf = recorta(f_med, Ts(S_PROFILE) + usuarios[u_sel].nombre, 300);
+        int pfw = ancho_texto(f_med, pf);
         texto(f_med, pf, rx, cy0 - alto_texto(f_med, pf) / 2, {0xff, 0xcf, 0xc2, 255}, 2);
-        rx -= ancho_texto(f_med, pf) + 16;
+        hit(rx - pfw, ppy, pfw, ph, HK_BTN, BTN_USER_RENAME);
+        rx -= pfw + 16;
     }
     // boton Actualizar (se queda donde estaba, a la izquierda del grupo)
     rx -= 14;
@@ -801,7 +823,7 @@ static void dibujar_tabs() {
 static void panel_lista() { rbox(12, Y_LISTA - 6, W - 24, Y_FOOT - Y_LISTA, 10, C_PANEL); }
 
 static void fila_fondo(int iv, int fr, bool sel) {
-    int y = Y_LISTA + iv * FILA - g_scroll_off, w = W - 44, sk = 9;
+    int y = Y_LISTA + iv * FILA - g_scroll_off + (int)g_glide, w = W - 44, sk = 9;
     if (sel) {
         sombra(20, y, w, FILA - 2, sk);
         para_grad(20, y, w, FILA - 2, sk, C_SEL_A, C_SEL_B);
@@ -819,7 +841,7 @@ static void scrollbar(int total) {
     int trackx = W - 22, tracky = Y_LISTA, trackh = fv * FILA;
     box(trackx, tracky, 5, trackh, C_PANEL2);
     int th = std::max(24, trackh * fv / total);
-    double pos = (double)g_scroll + (double)g_scroll_off / FILA;   // posicion continua (offset fino incluido)
+    double pos = (double)g_scroll + (double)g_scroll_off / FILA - g_glide / FILA;   // posicion continua (offset fino + deslizamiento)
     double maxp = std::max(1, total - fv);
     int ty = tracky + (int)((trackh - th) * std::min(1.0, pos / maxp));
     rbox(trackx, ty, 5, th, 2, C_BORDE);
@@ -1194,12 +1216,13 @@ static void pant_mods() {
     asegurar_visible((int)g_lista_mods.size());
     int fv = filas_visibles();
     SDL_Rect cl{0, Y_LISTA, W, Y_FOOT - 8 - Y_LISTA}; SDL_RenderSetClipRect(ren, &cl);
-    for (int i = 0; i <= fv && g_scroll + i < (int)g_lista_mods.size(); i++) {
+    for (int i = (g_glide > 0 ? -1 : 0); i <= fv && g_scroll + i < (int)g_lista_mods.size(); i++) {
+        if (g_scroll + i < 0) continue;
         int idx = g_scroll + i;
         int mi = g_lista_mods[idx];
         bool sel = idx == g_sel, on = marcados.count(mi), ch = en_choque(mi);
         fila_fondo(i, idx, sel);
-        int y = Y_LISTA + i * FILA - g_scroll_off;
+        int y = Y_LISTA + i * FILA - g_scroll_off + (int)g_glide;
         Col chk = ch ? C_ROJO : C_VERDE;
         rborde(37, y + 9, 22, 22, 5, on ? chk : C_BORDE);
         if (on) roundedBoxRGBA(ren, 41, y + 13, 54, y + 26, 3, chk.r, chk.g, chk.b, 255);  // relleno centrado
@@ -1674,6 +1697,16 @@ static void accion_boton(int id) {
                 avisar((g_idioma == L_ES ? "Usuario: " : "User: ") + usuarios[u_sel].nombre);
             }
             break;
+        case BTN_USER_RENAME:
+            if (!usuarios.empty()) {
+                auto it = g_nombres_perfil.find(usuarios[u_sel].id);
+                string ini = (it != g_nombres_perfil.end()) ? it->second : string();
+                string nom = pedir_texto(g_idioma == L_ES ? "Nombre para este perfil (vacio = por defecto)"
+                                                          : "Name for this profile (empty = default)", ini);
+                renombrar_usuario_actual(nom);
+                avisar((g_idioma == L_ES ? "Perfil: " : "Profile: ") + usuarios[u_sel].nombre);
+            }
+            break;
         case BTN_NINTENDO: avisar(cambiar_modo(false, g_idioma == L_EN)); break;
         case BTN_NEXTENDO: avisar(cambiar_modo(true, g_idioma == L_EN)); break;
         case BTN_SACAR: { int n = sacar_plugins(g_plug); avisar(std::to_string(n) + (g_idioma == L_ES ? " archivo(s) a _REVISAR_Y_BORRAR." : " file(s) moved to _REVISAR_Y_BORRAR.")); } break;
@@ -1865,12 +1898,15 @@ static void dibujar_cargando() {
     double f = (g_carga_total > 0) ? (double)g_carga_hechos / g_carga_total : 0.0;
     if (f < 0) f = 0; if (f > 1) f = 1;
     int fill = (int)(bw * f);
-    if (fill > 0) para(bx, by, fill, bh, 8, C_ORO);
+    if (fill > 0) {
+        para(bx, by, fill, bh, 8, C_ORO);
+        if (fill > 6) para(bx + 2, by + 3, fill - 4, 5, 3, {0xff, 0xdd, 0x8c, 255});   // reflejo dorado claro arriba
+    }
     para_borde(bx, by, bw, bh, 8, C_BORDE);
     char pct[80];
     if (g_carga_total > 0) snprintf(pct, sizeof pct, "%d%%   (%d / %d %s)", (int)(f * 100 + 0.5), g_carga_hechos, g_carga_total, es ? "archivos" : "files");
     else snprintf(pct, sizeof pct, "%s", es ? "preparando..." : "preparing...");
-    texto(f_sml, pct, W / 2, by + bh + 14, C_SUAVE, 1);
+    texto(f_med, pct, W / 2, by + bh + 14, C_TXT, 1);
 }
 
 // Callback de progreso: pinta un frame liviano (fondo + barra) tras cada archivo copiado.
@@ -1888,6 +1924,16 @@ static void prog_carga(int done, int total) {
 
 static void render() {
     g_hits.clear();
+    // scroll suave con botones (solo lista de mods): el salto de fila se vuelve deslizamiento
+    if (g_scroll_vis == -1000000) g_scroll_vis = g_scroll;
+    if (g_scroll != g_scroll_vis) {
+        if (g_pant == P_MODS && !g_touch_scroll) {
+            g_glide += (double)(g_scroll - g_scroll_vis) * FILA;
+            if (g_glide >  2 * FILA) g_glide =  2 * FILA;
+            if (g_glide < -2 * FILA) g_glide = -2 * FILA;
+        } else g_glide = 0;
+        g_scroll_vis = g_scroll;
+    }
     fondo_pantalla();
     dibujar_header();
     dibujar_status();
@@ -2025,6 +2071,7 @@ int main(int argc, char** argv) {
     cargar_favs();
 
     bool datos_ok = false;
+    cargar_nombres_perfil();
     cargar_usuarios();
     if (!usuarios.empty()) {
         cargar_mods(nullptr);
@@ -2388,6 +2435,7 @@ int main(int argc, char** argv) {
             }
             sel_ant = g_sel; pant_ant = g_pant;
         }
+        if (g_glide != 0) { g_glide *= 0.58; double ag = g_glide < 0 ? -g_glide : g_glide; if (ag < 1.3) g_glide = 0; g_dirty = true; }  // deslizamiento suave del scroll
         if (SDL_GetTicks() - g_trans_t < 230 || SDL_GetTicks() - g_sel_t < 200) g_dirty = true;  // redibuja durante transicion/seleccion
         if (g_pant != P_PERSONAJES) asegurar_visible(total);   // la grilla maneja su propio scroll por filas (no mezclar con el indice lineal)
         else { if (g_sel < 0) g_sel = 0; if (total && g_sel >= total) g_sel = total - 1; }  // solo acota la seleccion
