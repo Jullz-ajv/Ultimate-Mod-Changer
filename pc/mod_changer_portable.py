@@ -109,7 +109,6 @@ ETIQUETA_CARPETA = {
 
 
 # ---------------------------------------------------------------- tema visual (estilo Smash)
-# Paleta v3.0.0 (identidad compartida con Switch): oscuro cálido + rojo Smash + dorado refinado
 C_FONDO = "#0f0a0c"
 C_PANEL = "#1b1016"
 C_CAMPO = "#241820"
@@ -128,7 +127,7 @@ C_HEADER = "#9e201b"
 FUENTE = "Segoe UI"
 FUENTE_TITULO = "Bebas Neue"   # se registra en runtime; si falla, cae a Segoe UI
 TAM = 10
-VERSION_APP = "3.1.3"
+VERSION_APP = "3.1.4"
 REPO_API = "https://api.github.com/repos/Jullz-ajv/Ultimate-Mod-Changer/releases/latest"
 
 
@@ -1454,7 +1453,7 @@ class Gestor(tk.Tk):
             ("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
                 ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
         st.configure("TNotebook", background=C_FONDO, bordercolor=C_FONDO, lightcolor=C_FONDO,
-                     darkcolor=C_FONDO, tabmargins=(0, self.px(4), 0, 0), padding=0)
+                     darkcolor=C_FONDO, tabmargins=(0, self.px(4), 0, 0), padding=0, tabposition="wn")
         fuente_tab = (FUENTE_TITULO, TAM + 5) if FUENTE_TITULO != FUENTE else negrita
         st.configure("TNotebook.Tab", background=C_FONDO, foreground=C_SUAVE,
                      padding=(self.px(22), self.px(7) if FUENTE_TITULO != FUENTE else self.px(9)), font=fuente_tab,
@@ -1592,8 +1591,11 @@ class Gestor(tk.Tk):
         cv.create_text(x + 2, ty + 2, text="ULTIMATE MOD CHANGER", anchor="w", font=tfont, fill="#000000")
         tit = cv.create_text(x, ty, text="ULTIMATE MOD CHANGER", anchor="w", font=tfont, fill="#ffffff")
         fin = cv.bbox(tit)[2]
-        cv.create_text(fin + 12, alto // 2 - 3, text="by Jullz", anchor="w",
+        by = cv.create_text(fin + 12, alto // 2 - 3, text="by Jullz", anchor="w",
                        font=(FUENTE, 12, "bold italic"), fill=C_ORO)
+        fin_by = cv.bbox(by)[2]
+        cv.create_text(fin_by + 12, alto // 2 - 2, text="v" + VERSION_APP, anchor="w",
+                       font=(FUENTE, 11, "bold"), fill="#ffffff")
         cv.create_text(x + 2, alto // 2 + 20, text="Gestor de mods para Smash Ultimate · ARCropolis", anchor="w",
                        font=(FUENTE, 10), fill=C_ORO)
 
@@ -1724,8 +1726,10 @@ class Gestor(tk.Tk):
         self._tab_stages()
         self._tab_pc()
         self._tab_limpieza()
+        self._tab_guardar()
         self._tab_diagnostico()
         self.nb.bind("<<NotebookTabChanged>>", lambda e: self._al_cambiar_tab())
+        self._atajos_teclado()
 
     # ---------------- pestaña Perfiles
     def _tab_perfiles(self):
@@ -2795,12 +2799,88 @@ class Gestor(tk.Tk):
             self.refrescar_hud()
         elif t == "Escenarios":
             self.refrescar_stages()
+        elif t == "Guardar":
+            self.refrescar_guardar()
         elif t == "Diagnóstico" and self.sd:
             self.revisar_plugins_ui()
             if not self.crashes:
                 self.leer_crashes_ui()
         elif t == "Copiar del PC" and not self.pc_lista:
             self.cargar_pc()
+
+    # ============================================================ pestaña Guardar + teclado
+    def _mover_tab(self, d):
+        tabs = self.nb.tabs()
+        if not tabs:
+            return "break"
+        try:
+            i = tabs.index(self.nb.select())
+        except Exception:
+            i = 0
+        self.nb.select(tabs[(i + d) % len(tabs)])
+        return "break"
+
+    def _atajos_teclado(self):
+        self.bind_all("<Control-s>", lambda e: self._guardar_atajo())
+        self.bind_all("<Control-S>", lambda e: self._guardar_atajo())
+        self.bind_all("<Control-Tab>", lambda e: self._mover_tab(1))
+        self.bind_all("<Control-Shift-Tab>", lambda e: self._mover_tab(-1))
+        self.bind_all("<Control-Next>", lambda e: self._mover_tab(1))
+        self.bind_all("<Control-Prior>", lambda e: self._mover_tab(-1))
+
+    def _guardar_atajo(self):
+        if getattr(self, "carpeta_perfil", None):
+            self.guardar()
+        return "break"
+
+    def _tab_guardar(self):
+        tab = ttk.Frame(self.nb, padding=(self.px(16), self.px(14)))
+        self.nb.add(tab, text="Guardar")
+        ttk.Label(tab, text="Guardar perfil en la SD", style="Titulo.TLabel").pack(anchor="w")
+        self.lbl_guardar_resumen = ttk.Label(tab, justify="left", font=(FUENTE, TAM + 1))
+        self.lbl_guardar_resumen.pack(anchor="w", pady=(self.px(12), self.px(10)))
+        self.btn_guardar_tab = ttk.Button(tab, text="💾  Guardar  (Enter)", style="Oro.TButton", command=self.guardar)
+        self.btn_guardar_tab.pack(anchor="w")
+        self.btn_guardar_tab.bind("<Return>", lambda e: self.guardar())
+        ttk.Label(tab, style="Suave.TLabel", justify="left",
+                  text="Sin usar el mouse:  Ctrl+Tab / Ctrl+Shift+Tab mueven de pestaña  ·  "
+                       "Ctrl+S guarda desde cualquier pestaña  ·  aquí, Enter guarda.").pack(anchor="w", pady=(self.px(16), 0))
+
+    def refrescar_guardar(self):
+        if not hasattr(self, "lbl_guardar_resumen"):
+            return
+        if not getattr(self, "carpeta_perfil", None):
+            self.lbl_guardar_resumen.config(text="Carga la SD y elige un perfil arriba para poder guardar.")
+            self.btn_guardar_tab.state(["disabled"])
+            return
+        self.btn_guardar_tab.state(["!disabled"])
+        total = sum(self.info[m]["bytes"] for m in self.marcados if m in self.info)
+        riesgo = [m for m in self.marcados if m in self.info and self.info[m]["riesgos"]]
+        nom = next((nom for _, rp, nom in self.perfiles if rp == self.carpeta_perfil), "esta consola")
+        try:
+            n_choques = len(self.calcular_choques())
+        except Exception:
+            n_choques = 0
+        L = [f"Perfil de mods:   {self.ws_actual}",
+             f"Consola:   {nom}",
+             "",
+             f"•  {len(self.marcados)} mods activos de {len(self.mods)}"]
+        peso = f"•  Peso del perfil:  {mb(total):,.0f} MB"
+        if mb(total) > PESO_PERFIL_AVISO_MB:
+            peso += "   ⚠ muy cargado para online"
+        L.append(peso)
+        L.append(f"•  Choques entre mods:  {n_choques}" + ("   ⚠ revísalos" if n_choques else "   ✔ ninguno"))
+        L.append(f"•  NO aptos para online:  {len(riesgo)}" + ("   ⛔" if riesgo else "   ✔ ninguno"))
+        if self.ids_huerfanos:
+            L.append(f"•  {len(self.ids_huerfanos)} entradas huérfanas (se conservan tal cual)")
+        if getattr(self, "escaneando", False):
+            L += ["", "… todavía analizando mods: el peso y los choques pueden cambiar."]
+        L += ["", "●  CAMBIOS SIN GUARDAR" if self.cambios else "●  Sin cambios pendientes"]
+        self.lbl_guardar_resumen.config(text="\n".join(L))
+        try:
+            self.btn_guardar_tab.focus_set()
+        except Exception:
+            pass
 
     # ============================================================ lista perfiles
     def _fila(self, m):

@@ -1734,7 +1734,7 @@ static void accion_boton(int id) {
     }
 }
 
-static void fondo_pantalla(bool glow = true) {
+static void fondo_pantalla(bool glow = false) {
     grad_v(0, 0, W, H, {0x14, 0x0c, 0x10, 255}, {0x05, 0x04, 0x06, 255});
     // arte de fondo (romfs:/fondo.jpg) como wallpaper, igual que en la version de PC
     if (g_fondo && g_fondo_w > 0 && g_fondo_h > 0) {
