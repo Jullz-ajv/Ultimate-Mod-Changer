@@ -360,6 +360,11 @@ static string g_fix_pj;              // personaje del slot que estamos reasignan
 static int    g_fix_slot = -1;       // slot en reasignacion (para poder seguir ciclando con X)
 static bool   g_ayuda = false;       // overlay de ayuda (controles) visible
 static bool   g_ayuda_armed = false; // para no cerrar la ayuda con el mismo toque que la abrio
+static bool   g_conf = false;        // overlay "choque por archivo" visible
+static bool   g_conf_armed = false;
+struct ConfRow { string archivo; string quien; bool dup; };
+static vector<ConfRow> g_conf_rows;  // archivos compartidos por 2+ mods del slot
+static string g_conf_titulo, g_conf_resumen;
 
 // --- sonido: tick corto al moverse entre opciones (cola de audio SDL, sin libs extra) ---
 static SDL_AudioDeviceID g_audio = 0;
@@ -1446,7 +1451,9 @@ static void pant_char() {
     }
     auto& vs = occ[{g_pj_actual, g_sel}];
     dibujar_preview(1000, y0, 246, 320, (g_sel < 8 && !vs.empty()) ? mods[vs[0]].nombre : string());
-    dibujar_footer(Ts(S_FOOT_CHAR) + (g_idioma == L_ES ? "      X  elegir skin del slot" : "      X  pick slot skin"));
+    string extra = (g_idioma == L_ES ? "      X  elegir skin del slot" : "      X  pick slot skin");
+    if (g_sel < 8 && vs.size() > 1) extra += (g_idioma == L_ES ? "      R3  ver choque por archivo" : "      R3  clash by file");
+    dibujar_footer(Ts(S_FOOT_CHAR) + extra);
 }
 
 static vector<int> efectos_de(const string& pj) {
@@ -1963,6 +1970,73 @@ static void prog_carga(int done, int total) {
     SDL_RenderPresent(ren);
 }
 
+static void abrir_conflicto() {
+    g_conf_rows.clear(); g_conf_titulo.clear(); g_conf_resumen.clear();
+    auto occ = ocupacion();
+    auto it = occ.find({g_pj_actual, g_sel});
+    if (it == occ.end() || it->second.size() < 2) return;   // no hay choque en este slot
+    vector<int>& v = it->second;
+    char cs[8]; snprintf(cs, sizeof cs, "c%02d", g_sel);
+    string tok = cs;
+    std::map<string, vector<string>> m;
+    std::map<string, int> por_mod;
+    for (int mi : v) {
+        vector<string> files;
+        listar_rec(RUTA_MODS + "/" + mods[mi].nombre, "", files);
+        int cnt = 0;
+        for (auto& f : files)
+            if (minus(f).find(tok) != string::npos) { m[f].push_back(mods[mi].nombre); cnt++; }
+        por_mod[mods[mi].nombre] = cnt;
+    }
+    int comp = 0;
+    for (auto& kv : m) if (kv.second.size() > 1) {
+        ConfRow r; r.archivo = kv.first; r.dup = true;
+        for (auto& nm : kv.second) r.quien += (r.quien.empty() ? "" : " + ") + nm;
+        g_conf_rows.push_back(r); comp++;
+    }
+    std::sort(g_conf_rows.begin(), g_conf_rows.end(),
+              [](const ConfRow& a, const ConfRow& b) { return a.archivo < b.archivo; });
+    g_conf_titulo = nombre_pj(g_pj_actual) + "   C" + string(cs + 1);
+    string res;
+    for (auto& pm : por_mod) res += (res.empty() ? "" : "    ") + pm.first + " (" + std::to_string(pm.second) + ")";
+    g_conf_resumen = res + (g_idioma == L_ES ? ("    -    archivos compartidos: " + std::to_string(comp))
+                                             : ("    -    shared files: " + std::to_string(comp)));
+    g_conf = true; g_conf_armed = false; g_dirty = true;
+}
+static void dibujar_conflicto() {
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    box(0, 0, W, H, {0, 0, 0, 170});
+    int pw = 1120, ph = 600, px = (W - pw) / 2, py = (H - ph) / 2;
+    sombra(px, py, pw, ph, 0);
+    rbox(px, py, pw, ph, 16, C_PANEL2);
+    rborde(px, py, pw, ph, 16, C_ORO);
+    texto(f_tab, (g_idioma == L_ES ? "Choque por archivo:   " : "Clash by file:   ") + g_conf_titulo, px + 28, py + 18, C_ORO, 0);
+    texto(f_sml, g_conf_resumen, px + 28, py + 58, C_SUAVE, 0);
+    int y = py + 96;
+    if (g_conf_rows.empty()) {
+        texto(f_med, (g_idioma == L_ES ? "No hay archivos compartidos: cada mod toca archivos distintos de este slot."
+                                       : "No shared files: each mod touches different files of this slot."),
+              px + 28, y, C_VERDE, 0);
+    } else {
+        texto(f_sml, (g_idioma == L_ES ? "Archivos que tocan 2+ mods (el choque real):"
+                                       : "Files touched by 2+ mods (the real clash):"), px + 28, y, C_SUAVE, 0);
+        y += 32;
+        int maxrows = (ph - (y - py) - 64) / 30;
+        int shown = 0;
+        for (auto& r : g_conf_rows) {
+            if (shown >= maxrows) break;
+            texto(f_sml, recorta(f_sml, r.archivo, pw - 440), px + 28, y, C_ROJO, 0);
+            texto(f_sml, recorta(f_sml, r.quien, 380), px + pw - 400, y, C_TXT, 0);
+            y += 30; shown++;
+        }
+        if ((int)g_conf_rows.size() > shown)
+            texto(f_sml, "+ " + std::to_string((int)g_conf_rows.size() - shown) + (g_idioma == L_ES ? " más..." : " more..."),
+                  px + 28, y, C_SUAVE, 0);
+    }
+    texto(f_sml, (g_idioma == L_ES ? "Cualquier boton o toque para cerrar." : "Any button or tap to close."),
+          px + 28, py + ph - 32, C_SUAVE, 0);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
 static void dibujar_ayuda() {
     bool es = (g_idioma == L_ES);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
@@ -2056,6 +2130,7 @@ static void render() {
     if (g_pick_dest) dibujar_pick_slot();   // selector de slot destino (encima de todo)
     if (g_cargando) dibujar_cargando();     // pantalla de carga mientras copia
     if (g_ayuda) dibujar_ayuda();           // overlay de controles (encima de todo)
+    if (g_conf) dibujar_conflicto();        // overlay de choque por archivo
     SDL_RenderPresent(ren);
 }
 
@@ -2264,6 +2339,14 @@ int main(int argc, char** argv) {
         }
 
         int total = lista_total();
+        if (g_conf) {                                    // overlay de choque por archivo: cierra con cualquier boton o toque
+            HidTouchScreenState ts; int cnt = hidGetTouchScreenStates(&ts, 1) ? ts.count : 0;
+            if (cnt == 0) g_conf_armed = true;
+            if (kd != 0 || (g_conf_armed && cnt > 0)) { g_conf = false; g_dirty = true; }
+            if (g_dirty) { render(); g_dirty = false; }
+            svcSleepThread(16000000ULL);
+            continue;
+        }
         if (g_ayuda) {                                   // overlay de ayuda: cierra con cualquier boton o toque
             HidTouchScreenState ts; int cnt = hidGetTouchScreenStates(&ts, 1) ? ts.count : 0;
             if (cnt == 0) g_ayuda_armed = true;
@@ -2417,6 +2500,8 @@ int main(int argc, char** argv) {
                 string q = pedir_texto(g_idioma == L_ES ? "Buscar en GameBanana" : "Search GameBanana",
                                        g_gb_mod >= 0 ? gb_limpiar_nombre(mods[g_gb_mod].nombre) : string());
                 if (!q.empty()) { g_sel = 0; g_scroll = 0; gb_lanzar_busqueda(q); }   // busca en hilo (spinner)
+            } else if (g_pant == P_CHAR && g_sel < 8) {
+                abrir_conflicto();   // ver que archivo toca cada mod en el slot con choque
             }
             g_dirty = true;
         }
