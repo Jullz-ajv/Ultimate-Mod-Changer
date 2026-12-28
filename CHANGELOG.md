@@ -12,6 +12,7 @@ Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_RE
 - **Mensaje al guardar/abrir Smash** más claro: ya no dice "no pude lanzarlo"; si no puede abrir el juego, te invita a entrar a Smash.
 - **Elegir la skin de un slot**: dentro de un personaje, X cicla cuál skin queda cuando hay choque (reversible, solo desactiva, no borra).
 - **Ayuda en pantalla**: botón "?" en la cabecera con todos los controles (favoritos, buscar y renombrar incluidos).
+- **Fondo más limpio**: se quitó el halo/círculo rojo superior que quedaba colgado en el menú principal al salir de "press to start" (ahora apagado en todas las pantallas).
 
 ## v3.1.3
 **Switch**
