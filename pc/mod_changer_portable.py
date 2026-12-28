@@ -1839,31 +1839,33 @@ class Gestor(tk.Tk):
                         command=self.refrescar_personajes).pack(side="left", padx=4)
         ttk.Radiobutton(top, text="Todos los mods de la SD", value="todos", variable=self.var_pj_modo,
                         command=self.refrescar_personajes).pack(side="left", padx=4)
-        ttk.Label(top, text="   Rojo = dos o más mods en el mismo slot", foreground="#ff6b63").pack(side="left")
-        ttk.Button(top, text="🎯 Elegir slots del personaje", style="Oro.TButton",
-                   command=self.elegir_slots).pack(side="right", padx=self.px(4))
-        cols = ["pj"] + [f"c{i:02d}" for i in range(8)] + ["extra"]
+        ttk.Label(top, text="   Oro = ocupado · Rojo = choque · Vacío = slot libre",
+                  foreground=C_SUAVE).pack(side="left")
         cuerpo = ttk.Frame(tab)
         cuerpo.pack(fill="both", expand=True)
-        self.tree_pj = ttk.Treeview(cuerpo, columns=cols, show="headings")
+        # izquierda: lista (roster) de personajes
+        izq = ttk.Frame(cuerpo)
+        izq.pack(side="left", fill="y")
+        self.tree_pj = ttk.Treeview(izq, columns=("pj",), show="headings",
+                                    height=16, selectmode="browse")
         self.tree_pj.heading("pj", text="Personaje", anchor="w")
-        self.tree_pj.column("pj", width=190, stretch=False)
-        for i in range(8):
-            self.tree_pj.heading(f"c{i:02d}", text=f"C{i:02d}")
-            self.tree_pj.column(f"c{i:02d}", width=118)
-        self.tree_pj.heading("extra", text="Otros slots")
-        self.tree_pj.column("extra", width=90)
+        self.tree_pj.column("pj", width=self.px(200), stretch=False, anchor="w")
         self.tree_pj.tag_configure("hover", background=C_HOVER)
-        self.tree_pj.tag_configure("choque", background=C_ROJO_FILA)
+        self.tree_pj.tag_configure("choque", foreground="#ff6b63")
         self.tree_pj.tag_configure("par", background=C_FILA_PAR)
         self._suavizar_tree(self.tree_pj)
-        sb = ttk.Scrollbar(cuerpo, orient="vertical", command=self.tree_pj.yview)
+        sb = ttk.Scrollbar(izq, orient="vertical", command=self.tree_pj.yview)
         self.tree_pj.configure(yscrollcommand=sb.set)
-        self.tree_pj.pack(side="left", fill="both", expand=True)
+        self.tree_pj.pack(side="left", fill="y")
         sb.pack(side="left", fill="y")
-        self.tree_pj.bind("<Double-1>", lambda e: self.tree_pj.identify_row(e.y) and self.elegir_slots(self.tree_pj.identify_row(e.y)))
-        ttk.Label(tab, foreground=C_SUAVE, text="Celda vacía = slot libre (se ve el skin original del juego). "
-                                               "Doble clic en un personaje = elegir un mod por slot.").pack(fill="x")
+        self.tree_pj.bind("<<TreeviewSelect>>", lambda e: self._al_elegir_pj())
+        # derecha: HUD del personaje (slots C00-C07 en grande, estilo Switch)
+        self.pj_hud = tk.Frame(cuerpo, bg=C_FONDO)
+        self.pj_hud.pack(side="left", fill="both", expand=True, padx=(self.px(14), 0))
+        ttk.Label(tab, foreground=C_SUAVE,
+                  text="Doble clic en un slot (o el botón 🎯) = elegir el mod de ese slot. "
+                       "Nada se escribe hasta Guardar.").pack(fill="x")
+        self._pintar_personaje(None)
 
     # ---------------- pestañas Efectos y HUD/UI (comparten la misma lógica)
     def _tab_categoria(self, titulo, columnas, ayuda):
@@ -4590,24 +4592,97 @@ class Gestor(tk.Tk):
     def refrescar_personajes(self):
         if not hasattr(self, "tree_pj"):
             return
+        sel_prev = (self.tree_pj.selection() or [None])[0]
         self.tree_pj.delete(*self.tree_pj.get_children())
         conjunto = self.marcados if self.var_pj_modo.get() == "activos" else set(self.mods)
         occ = self._ocupacion(conjunto)
+        self._pj_occ = occ
         pjs = sorted({pj for pj, _ in occ}, key=lambda x: nombre_pj(x).lower())
         for pj in pjs:
-            fila = [nombre_pj(pj)]
-            ing = NOMBRES_PJ.get(pj, pj)
-            choque = False
-            for i in range(8):
-                ms = sorted(occ.get((pj, i), set()), key=str.lower)
-                if len(ms) > 1:
-                    choque = True
-                cortos = [re.sub(r'(?i)\s*[-~]\s*(' + re.escape(pj) + '|' + re.escape(ing) + r')$', '', x) for x in ms]
-                fila.append(("⚠ " if len(ms) > 1 else "") + " | ".join(cortos) if ms else "")
-            extra = sorted(s for (p_, s) in occ if p_ == pj and s > 7)
-            fila.append(" ".join("C" + fmt_slot(s) for s in extra))
-            self.tree_pj.insert("", "end", iid=pj, values=fila, tags=("choque",) if choque else ())
+            choque = any(len(occ.get((pj, i), ())) > 1 for i in range(8))
+            self.tree_pj.insert("", "end", iid=pj,
+                                values=(("⚠ " if choque else "") + nombre_pj(pj),),
+                                tags=("choque",) if choque else ())
         self._rayar(self.tree_pj)
+        objetivo = sel_prev if sel_prev in pjs else (pjs[0] if pjs else None)
+        if objetivo:
+            self.tree_pj.selection_set(objetivo)
+            self.tree_pj.see(objetivo)
+        else:
+            self._pintar_personaje(None)
+
+    def _al_elegir_pj(self):
+        sel = self.tree_pj.selection()
+        self._pintar_personaje(sel[0] if sel else None)
+
+    def _color_pj(self, pj):
+        h = 0
+        for ch in pj:
+            h = (h * 31 + ord(ch)) & 0xffffff
+        return "#%02x%02x%02x" % (70 + h % 120, 35 + (h >> 8) % 110, 55 + (h >> 16) % 120)
+
+    def _pintar_personaje(self, pj):
+        if not hasattr(self, "pj_hud"):
+            return
+        for w in self.pj_hud.winfo_children():
+            w.destroy()
+        if not pj:
+            tk.Label(self.pj_hud, bg=C_FONDO, fg=C_SUAVE, font=(FUENTE, TAM),
+                     text="Elegí un personaje de la lista para ver sus slots C00–C07.").pack(pady=self.px(24))
+            return
+        occ = getattr(self, "_pj_occ", None)
+        if occ is None:
+            occ = self._ocupacion(self.marcados if self.var_pj_modo.get() == "activos" else set(self.mods))
+        ing = NOMBRES_PJ.get(pj, pj)
+        col = self._color_pj(pj)
+        cab = tk.Frame(self.pj_hud, bg=C_FONDO)
+        cab.pack(fill="x", pady=(self.px(2), self.px(12)))
+        tile = tk.Frame(cab, bg=col, width=self.px(60), height=self.px(60),
+                        highlightbackground=C_ORO, highlightcolor=C_ORO, highlightthickness=2)
+        tile.pack_propagate(False)
+        tile.pack(side="left")
+        ini = "".join(p[0] for p in nombre_pj(pj).split()[:2]).upper() or pj[:2].upper()
+        tk.Label(tile, text=ini, bg=col, fg="#ffffff", font=(FUENTE, TAM + 6, "bold")).pack(expand=True)
+        meta = tk.Frame(cab, bg=C_FONDO)
+        meta.pack(side="left", padx=self.px(12))
+        n_choque = sum(1 for i in range(8) if len(occ.get((pj, i), ())) > 1)
+        n_ocup = sum(1 for i in range(8) if len(occ.get((pj, i), ())) == 1)
+        tk.Label(meta, text=nombre_pj(pj), bg=C_FONDO, fg=C_TEXTO,
+                 font=(FUENTE, TAM + 7, "bold")).pack(anchor="w")
+        sub = f"{n_ocup} ocupado(s)" + (f"  ·  {n_choque} choque(s)" if n_choque else "")
+        tk.Label(meta, text=sub, bg=C_FONDO, fg=("#ff6b63" if n_choque else C_SUAVE),
+                 font=(FUENTE, TAM)).pack(anchor="w")
+        ttk.Button(cab, text="🎯 Elegir slots", style="Oro.TButton",
+                   command=lambda: self.elegir_slots(pj)).pack(side="right", pady=self.px(4))
+        grid = tk.Frame(self.pj_hud, bg=C_FONDO)
+        grid.pack(fill="both", expand=True)
+        for i in range(8):
+            r, c = divmod(i, 4)
+            ms = sorted(occ.get((pj, i), set()), key=str.lower)
+            cortos = [re.sub(r'(?i)\s*[-~]\s*(' + re.escape(pj) + '|' + re.escape(ing) + r')$', '', x) for x in ms]
+            if len(ms) > 1:
+                borde, est, est_col = C_ROJO, f"⚠ {len(ms)} mods", "#ff6b63"
+            elif len(ms) == 1:
+                borde, est, est_col = C_ORO, "ocupado", C_ORO
+            else:
+                borde, est, est_col = C_BORDE, "libre", C_SUAVE
+            card = tk.Frame(grid, bg=C_CAMPO, highlightbackground=borde,
+                            highlightcolor=borde, highlightthickness=2)
+            card.grid(row=r, column=c, padx=self.px(6), pady=self.px(6), sticky="nsew")
+            tk.Label(card, text=f"C{fmt_slot(i)}", bg=C_CAMPO,
+                     fg=(C_ORO if len(ms) == 1 else est_col),
+                     font=(FUENTE, TAM + 1, "bold")).pack(anchor="w", padx=self.px(8), pady=(self.px(6), 0))
+            tk.Label(card, text=(" | ".join(cortos) if cortos else "— Vacío —"), bg=C_CAMPO,
+                     fg=(C_TEXTO if ms else C_SUAVE), font=(FUENTE, TAM),
+                     wraplength=self.px(150), justify="left").pack(anchor="w", padx=self.px(8), pady=self.px(2))
+            tk.Label(card, text=est, bg=C_CAMPO, fg=est_col,
+                     font=(FUENTE, TAM - 1)).pack(anchor="w", padx=self.px(8), pady=(0, self.px(6)))
+            for widget in (card, *card.winfo_children()):
+                widget.bind("<Double-1>", lambda e, p=pj: self.elegir_slots(p))
+        for c in range(4):
+            grid.grid_columnconfigure(c, weight=1, uniform="slot")
+        for r in range(2):
+            grid.grid_rowconfigure(r, weight=1)
 
     def detalle_personaje(self, event):
         fila = self.tree_pj.identify_row(event.y)
