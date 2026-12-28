@@ -3,6 +3,19 @@
 Gestor de mods de Super Smash Bros. Ultimate (ARCropolis), para Switch (`.nro`) y PC (`.exe`).
 Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_REVISAR_Y_BORRAR`).
 
+## v3.2.0
+**Switch**
+- **Esquinas suaves (anti-alias)**: paneles, tarjetas y bordes dejan de verse dentados en las esquinas.
+- **Más profundidad en la grilla de personajes**: cada tile lleva una sombra suave (antes solo resaltaba el seleccionado).
+- **Choque por archivo**: en un slot con choque, apretá R3 (clic del stick derecho) para ver qué archivos tocan 2+ mods (el choque real). Solo informa; vos decidís qué dejar.
+- **Caché de texto más estable**: al llenarse ya no se vacía de golpe (libera por partes), evitando un micro-tirón puntual.
+
+**PC (gestor)**
+- **HUD de Personajes**: la pestaña Personajes ahora es lista de luchadores + panel con los slots C00–C07 en grande (oro = ocupado, rojo = choque, vacío = libre), en vez de la tabla tipo Excel. Doble clic en un slot o el botón 🎯 para elegir el mod.
+- **Vista previa instantánea**: caché de miniaturas ya escaladas; revisitar un mod ya no re-escala la imagen cada vez.
+- **Copiar del PC: orden por fecha**: columna Fecha + selector de orden (carpeta / fecha / nombre). El dedupe por contenido ya estaba en "🧹 Buscar duplicados".
+- **Favoritos + notas**: marcá un mod como ★ favorito y dejale una nota desde el panel de vista previa; filtro "★ Favoritos" en la lista. Se guardan en `favoritos.json` / `notas.json` junto al gestor.
+
 ## v3.1.4
 **Switch**
 - **Renombrar perfiles**: toca el lápiz ✎ (o el propio texto "Perfil:") en la cabecera para ponerle un nombre a cada consola/cuenta con la que entras a los juegos ("wifisafe", "link", "mario"…). Se guarda en `sd:/switch/UltimateModChanger/perfiles.txt`; nombre vacío vuelve a "Consola XXXXX".
@@ -13,16 +26,6 @@ Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_RE
 - **Elegir la skin de un slot**: dentro de un personaje, X cicla cuál skin queda cuando hay choque (reversible, solo desactiva, no borra).
 - **Ayuda en pantalla**: botón "?" en la cabecera con todos los controles (favoritos, buscar y renombrar incluidos).
 - **Fondo más limpio**: se quitó el halo/círculo rojo superior que quedaba colgado en el menú principal al salir de "press to start" (ahora apagado en todas las pantallas).
-- **Esquinas suaves (anti-alias)**: paneles, tarjetas y bordes dejan de verse dentados en las esquinas.
-- **Caché de texto más estable**: al llenarse ya no se vacía de golpe (libera por partes), evitando un micro-tirón puntual.
-- **Más profundidad en la grilla de personajes**: cada tile lleva una sombra suave (antes solo resaltaba el seleccionado).
-- **Choque por archivo**: en un slot con choque, apretá R3 (clic del stick derecho) para ver qué archivos tocan 2+ mods (el choque real). Solo informa; vos decidís qué dejar.
-
-**PC (gestor)**
-- **Vista previa instantánea**: caché de miniaturas ya escaladas; revisitar un mod ya no re-escala la imagen cada vez.
-- **HUD de Personajes**: la pestaña Personajes ahora es lista de luchadores + panel con los slots C00–C07 en grande (oro = ocupado, rojo = choque, vacío = libre), en vez de la tabla tipo Excel. Doble clic en un slot o el botón 🎯 para elegir el mod.
-- **Copiar del PC: orden por fecha**: columna Fecha + selector de orden (carpeta / fecha / nombre). El dedupe por contenido ya estaba en "🧹 Buscar duplicados".
-- **Favoritos + notas**: marcá un mod como ★ favorito y dejale una nota desde el panel de vista previa; filtro "★ Favoritos" en la lista. Se guardan en `favoritos.json` / `notas.json` junto al gestor.
 
 ## v3.1.3
 **Switch**
