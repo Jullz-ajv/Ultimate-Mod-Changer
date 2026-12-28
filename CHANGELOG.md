@@ -13,6 +13,11 @@ Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_RE
 - **Elegir la skin de un slot**: dentro de un personaje, X cicla cuál skin queda cuando hay choque (reversible, solo desactiva, no borra).
 - **Ayuda en pantalla**: botón "?" en la cabecera con todos los controles (favoritos, buscar y renombrar incluidos).
 - **Fondo más limpio**: se quitó el halo/círculo rojo superior que quedaba colgado en el menú principal al salir de "press to start" (ahora apagado en todas las pantallas).
+- **Esquinas suaves (anti-alias)**: paneles, tarjetas y bordes dejan de verse dentados en las esquinas.
+- **Caché de texto más estable**: al llenarse ya no se vacía de golpe (libera por partes), evitando un micro-tirón puntual.
+
+**PC (gestor)**
+- **Vista previa instantánea**: caché de miniaturas ya escaladas; revisitar un mod ya no re-escala la imagen cada vez.
 
 ## v3.1.3
 **Switch**

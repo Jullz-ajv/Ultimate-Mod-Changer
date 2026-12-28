@@ -3017,6 +3017,29 @@ class Gestor(tk.Tk):
         return w, h
 
     def _cargar_imagen(self, ruta, maxw=None, maxh=None):
+        # envoltorio con cache LRU de miniaturas YA escaladas: revisitar un mod es instantaneo
+        # (antes se re-escalaba con LANCZOS en cada clic)
+        if maxw is None:
+            maxw, maxh = self._caja_preview()
+        try:
+            mt = os.path.getmtime(ruta)
+        except OSError:
+            return None
+        if not hasattr(self, "_cache_thumb"):
+            self._cache_thumb = {}
+        clave = (ruta, mt, maxw, maxh)
+        hit = self._cache_thumb.get(clave)
+        if hit is not None:
+            self._cache_thumb.pop(clave); self._cache_thumb[clave] = hit   # move-to-end (LRU)
+            return hit
+        img = self._cargar_imagen_raw(ruta, maxw, maxh)
+        if img is not None:
+            self._cache_thumb[clave] = img
+            while len(self._cache_thumb) > 48:
+                self._cache_thumb.pop(next(iter(self._cache_thumb)))
+        return img
+
+    def _cargar_imagen_raw(self, ruta, maxw=None, maxh=None):
         if maxw is None:
             maxw, maxh = self._caja_preview()
         if not hasattr(self, "_cache_img"):

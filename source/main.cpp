@@ -156,9 +156,23 @@ static void box(int x, int y, int w, int h, Col c) {
 }
 static void rbox(int x, int y, int w, int h, int rad, Col c) {
     roundedBoxRGBA(ren, x, y, x + w - 1, y + h - 1, rad, c.r, c.g, c.b, c.a);
+    if (rad > 1) {   // suaviza las 4 esquinas con anti-alias (mismo color del relleno -> no deja halo)
+        int x2 = x + w - 1, y2 = y + h - 1;
+        aacircleRGBA(ren, x + rad,  y + rad,  rad, c.r, c.g, c.b, c.a);
+        aacircleRGBA(ren, x2 - rad, y + rad,  rad, c.r, c.g, c.b, c.a);
+        aacircleRGBA(ren, x + rad,  y2 - rad, rad, c.r, c.g, c.b, c.a);
+        aacircleRGBA(ren, x2 - rad, y2 - rad, rad, c.r, c.g, c.b, c.a);
+    }
 }
 static void rborde(int x, int y, int w, int h, int rad, Col c) {
     roundedRectangleRGBA(ren, x, y, x + w - 1, y + h - 1, rad, c.r, c.g, c.b, c.a);
+    if (rad > 1) {   // esquinas del borde con anti-alias (mismo color del borde)
+        int x2 = x + w - 1, y2 = y + h - 1;
+        aacircleRGBA(ren, x + rad,  y + rad,  rad, c.r, c.g, c.b, c.a);
+        aacircleRGBA(ren, x2 - rad, y + rad,  rad, c.r, c.g, c.b, c.a);
+        aacircleRGBA(ren, x + rad,  y2 - rad, rad, c.r, c.g, c.b, c.a);
+        aacircleRGBA(ren, x2 - rad, y2 - rad, rad, c.r, c.g, c.b, c.a);
+    }
 }
 
 // ---- piezas suaves estilo Smash (degradados + paralelogramos con anti-alias) ----
@@ -243,8 +257,13 @@ static SDL_Texture* tex_texto(TTF_Font* f, const string& s, Col c) {
     auto it = g_tcache.find(k);
     if (it != g_tcache.end()) return it->second;
     if (g_tcache.size() > 3000) {
-        for (auto& p : g_tcache) SDL_DestroyTexture(p.second);
-        g_tcache.clear(); g_tsize.clear();
+        // expulsion parcial: libera ~1000 entradas en vez de vaciar todo de golpe (evita el micro-stutter)
+        int n = 1000;
+        for (auto it = g_tcache.begin(); it != g_tcache.end() && n > 0; n--) {
+            SDL_DestroyTexture(it->second);
+            g_tsize.erase(it->first);
+            it = g_tcache.erase(it);
+        }
     }
     SDL_Color sc{c.r, c.g, c.b, 255};
     SDL_Surface* su = TTF_RenderUTF8_Blended(f, s.empty() ? " " : s.c_str(), sc);
