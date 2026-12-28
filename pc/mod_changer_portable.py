@@ -399,6 +399,8 @@ def _registrar_fuente_titulo():
 
 _registrar_fuente_titulo()
 RUTA_VEREDICTOS = os.path.join(AQUI, "online_veredictos.json")
+RUTA_FAVORITOS = os.path.join(AQUI, "favoritos.json")
+RUTA_NOTAS = os.path.join(AQUI, "notas.json")
 VEREDICTOS = {}
 
 RUTA_CONFIG_APP = os.path.join(AQUI, "umc_config.json")
@@ -1742,7 +1744,8 @@ class Gestor(tk.Tk):
         self.var_filtro.trace_add("write", lambda *a: self.refrescar_lista())
         ttk.Entry(filtro, textvariable=self.var_filtro, width=26).pack(side="left", padx=4)
         self.var_solo = tk.StringVar(value="todos")
-        for txt, val in (("Todos", "todos"), ("Activos", "on"), ("Apagados", "off"), ("Con riesgo online", "riesgo")):
+        for txt, val in (("Todos", "todos"), ("Activos", "on"), ("Apagados", "off"),
+                         ("Con riesgo online", "riesgo"), ("★ Favoritos", "fav")):
             ttk.Radiobutton(filtro, text=txt, value=val, variable=self.var_solo,
                             command=self.refrescar_lista).pack(side="left", padx=3)
         ttk.Button(filtro, text="Desmarcar visibles", command=lambda: self.marcar_visibles(False)).pack(side="right", padx=self.px(4))
@@ -1784,6 +1787,15 @@ class Gestor(tk.Tk):
         lado.pack(side="right", fill="y", before=izq)
         lado.pack_propagate(False)
         ttk.Label(lado, text="Vista previa", style="Titulo.TLabel").pack(side="top", anchor="w")
+        # favoritos + notas (se guardan en favoritos.json / notas.json junto al gestor)
+        self.var_fav = tk.BooleanVar(value=False)
+        ttk.Checkbutton(lado, text="★ Favorito", variable=self.var_fav,
+                        command=self._toggle_fav).pack(side="top", anchor="w", pady=(self.px(4), 0))
+        notaf = ttk.Frame(lado)
+        notaf.pack(side="top", fill="x", pady=(self.px(2), self.px(4)))
+        self.var_nota = tk.StringVar()
+        ttk.Entry(notaf, textvariable=self.var_nota).pack(side="left", fill="x", expand=True)
+        ttk.Button(notaf, text="Nota", width=6, command=self._guardar_nota_actual).pack(side="left", padx=(self.px(4), 0))
         # lo de abajo se empaca primero para que nunca quede cortado en pantallas bajas
         ttk.Button(lado, text="Agregar imagen...", command=self.agregar_imagen).pack(
             side="bottom", fill="x", pady=(self.px(3), self.px(2)))
@@ -2250,14 +2262,21 @@ class Gestor(tk.Tk):
         self.var_filtro_pc = tk.StringVar()
         self.var_filtro_pc.trace_add("write", lambda *a: self.refrescar_pc())
         ttk.Entry(top, textvariable=self.var_filtro_pc, width=20).pack(side="left", padx=4)
+        ttk.Label(top, text="Ordenar:").pack(side="left", padx=(12, 0))
+        self.var_pc_orden = tk.StringVar(value="carpeta")
+        ttk.Combobox(top, textvariable=self.var_pc_orden, state="readonly", width=9,
+                     values=["carpeta", "fecha", "nombre"]).pack(side="left", padx=4)
+        self.var_pc_orden.trace_add("write", lambda *a: self.refrescar_pc())
         cuerpo = ttk.Frame(tab)
-        self.tree_pc = ttk.Treeview(cuerpo, columns=("mod", "grupo", "sd"), show="headings", selectmode="extended")
+        self.tree_pc = ttk.Treeview(cuerpo, columns=("mod", "grupo", "fecha", "sd"), show="headings", selectmode="extended")
         self.tree_pc.heading("mod", text="Mod en el PC")
         self.tree_pc.heading("grupo", text="Carpeta")
+        self.tree_pc.heading("fecha", text="Fecha")
         self.tree_pc.heading("sd", text="¿En la SD?")
-        self.tree_pc.column("mod", width=480)
-        self.tree_pc.column("grupo", width=260)
-        self.tree_pc.column("sd", width=120, anchor="center")
+        self.tree_pc.column("mod", width=430)
+        self.tree_pc.column("grupo", width=220)
+        self.tree_pc.column("fecha", width=120, anchor="center")
+        self.tree_pc.column("sd", width=100, anchor="center")
         self.tree_pc.tag_configure("hover", background=C_HOVER)
         self.tree_pc.tag_configure("ensd", foreground=C_SUAVE)
         self.tree_pc.tag_configure("par", background=C_FILA_PAR)
@@ -2914,6 +2933,7 @@ class Gestor(tk.Tk):
 
     def refrescar_lista(self):
         self.tree.delete(*self.tree.get_children())
+        self._cargar_fav_notas()
         f = self.var_filtro.get().lower().strip()
         solo = self.var_solo.get()
         col, rev = self.orden
@@ -2938,6 +2958,8 @@ class Gestor(tk.Tk):
             if solo == "off" and on:
                 continue
             if solo == "riesgo" and not (self.info.get(m) and (self.info[m]["riesgos"] or self.info[m]["revisar"])):
+                continue
+            if solo == "fav" and m not in self.favoritos:
                 continue
             vals, tag = self._fila(m)
             self.tree.insert("", "end", iid=m, values=vals, tags=(tag,))
@@ -2978,9 +3000,69 @@ class Gestor(tk.Tk):
         sel = self.tree.selection()
         return sel[0] if len(sel) == 1 else None
 
+    def _cargar_fav_notas(self):
+        if hasattr(self, "favoritos"):
+            return
+        self.favoritos = set()
+        self.notas = {}
+        try:
+            with open(RUTA_FAVORITOS, "r", encoding="utf-8") as fh:
+                self.favoritos = set(json.load(fh) or [])
+        except Exception:
+            pass
+        try:
+            with open(RUTA_NOTAS, "r", encoding="utf-8") as fh:
+                self.notas = json.load(fh) or {}
+        except Exception:
+            pass
+
+    def _guardar_fav(self):
+        try:
+            with open(RUTA_FAVORITOS, "w", encoding="utf-8") as fh:
+                json.dump(sorted(self.favoritos), fh, ensure_ascii=False)
+        except Exception:
+            pass
+
+    def _guardar_notas(self):
+        try:
+            with open(RUTA_NOTAS, "w", encoding="utf-8") as fh:
+                json.dump(self.notas, fh, ensure_ascii=False)
+        except Exception:
+            pass
+
+    def _toggle_fav(self):
+        self._cargar_fav_notas()
+        m = self._mod_sel()
+        if not m:
+            self.var_fav.set(False)
+            return
+        if self.var_fav.get():
+            self.favoritos.add(m)
+        else:
+            self.favoritos.discard(m)
+        self._guardar_fav()
+        if self.var_solo.get() == "fav":
+            self.refrescar_lista()
+
+    def _guardar_nota_actual(self):
+        self._cargar_fav_notas()
+        m = self._mod_sel()
+        if not m:
+            return
+        txt = self.var_nota.get().strip()
+        if txt:
+            self.notas[m] = txt
+        else:
+            self.notas.pop(m, None)
+        self._guardar_notas()
+
     def mostrar_preview(self):
         m = self._mod_sel()
         self.img_preview = None
+        self._cargar_fav_notas()
+        if hasattr(self, "var_fav"):
+            self.var_fav.set(bool(m) and m in self.favoritos)
+            self.var_nota.set(self.notas.get(m, "") if m else "")
         if not m:
             self.lbl_img.config(image="", text="(elige un mod)")
             self.lbl_det.config(text="")
@@ -5038,16 +5120,31 @@ class Gestor(tk.Tk):
         self.pc_items = {}
         f = self.var_filtro_pc.get().lower().strip()
         en_sd = set(self.mods)
+        modo = getattr(self, "var_pc_orden", None)
+        modo = modo.get() if modo else "carpeta"
+        filas = []
         for i, (nombre, grupo, ruta) in enumerate(self.pc_lista):
             if f and f not in nombre.lower() and f not in grupo.lower():
                 continue
+            try:
+                mt = os.path.getmtime(ruta)
+            except OSError:
+                mt = 0
+            filas.append((i, nombre, grupo, ruta, mt))
+        if modo == "fecha":
+            filas.sort(key=lambda r: r[4], reverse=True)   # más nuevo primero
+        elif modo == "nombre":
+            filas.sort(key=lambda r: r[1].lower())
+        # 'carpeta' -> respeta el orden de cargar_pc (grupo, nombre)
+        for i, nombre, grupo, ruta, mt in filas:
             iid = f"pc{i}"
             est = getattr(self, "pc_en_sd", {}).get(ruta)
             esta = est == "ya está" or (est is None and nombre in en_sd)
             if self.var_faltan.get() and (esta or est):
                 continue
             self.pc_items[iid] = (nombre, ruta)
-            self.tree_pc.insert("", "end", iid=iid, values=(nombre, grupo, est or ("ya está" if esta else "")),
+            fecha = time.strftime("%d-%m-%y %H:%M", time.localtime(mt)) if mt else ""
+            self.tree_pc.insert("", "end", iid=iid, values=(nombre, grupo, fecha, est or ("ya está" if esta else "")),
                                 tags=("ensd",) if esta else ())
         self._rayar(self.tree_pc)
 
