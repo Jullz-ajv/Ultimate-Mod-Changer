@@ -101,6 +101,22 @@ static vector<string> listar(const string& d, bool solo_dirs) {
     });
     return out;
 }
+// lista recursiva de archivos (rutas relativas a 'base'), para la vista de choque por archivo
+static void listar_rec(const string& base, const string& rel, vector<string>& out, int prof = 0) {
+    if (prof > 8) return;
+    string dir = rel.empty() ? base : base + "/" + rel;
+    DIR* d = opendir(dir.c_str());
+    if (!d) return;
+    struct dirent* e;
+    while ((e = readdir(d))) {
+        string n = e->d_name;
+        if (n == "." || n == "..") continue;
+        string r = rel.empty() ? n : rel + "/" + n;
+        if (es_dir(base + "/" + r)) listar_rec(base, r, out, prof + 1);
+        else out.push_back(r);
+    }
+    closedir(d);
+}
 static string leer(const string& p) {
     FILE* f = fopen(p.c_str(), "rb");
     if (!f) return "";
