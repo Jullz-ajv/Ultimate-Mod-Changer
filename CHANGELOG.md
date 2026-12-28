@@ -15,6 +15,7 @@ Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_RE
 - **Fondo más limpio**: se quitó el halo/círculo rojo superior que quedaba colgado en el menú principal al salir de "press to start" (ahora apagado en todas las pantallas).
 - **Esquinas suaves (anti-alias)**: paneles, tarjetas y bordes dejan de verse dentados en las esquinas.
 - **Caché de texto más estable**: al llenarse ya no se vacía de golpe (libera por partes), evitando un micro-tirón puntual.
+- **Más profundidad en la grilla de personajes**: cada tile lleva una sombra suave (antes solo resaltaba el seleccionado).
 
 **PC (gestor)**
 - **Vista previa instantánea**: caché de miniaturas ya escaladas; revisitar un mod ya no re-escala la imagen cada vez.

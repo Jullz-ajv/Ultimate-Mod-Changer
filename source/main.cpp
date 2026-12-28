@@ -1184,7 +1184,8 @@ static void pant_personajes() {
                 para_borde(x - gw, y - gw, TILE_W + 2 * gw, TILE_H + 2 * gw, GSK, Col{C_ORO.r, C_ORO.g, C_ORO.b, (Uint8)a});
             }
         }
-        // cuerpo del tile
+        // cuerpo del tile (sombra suave debajo -> profundidad en toda la grilla, no solo en el seleccionado)
+        sombra(x, y, TILE_W, TILE_H, GSK);
         para_grad(x, y, TILE_W, TILE_H, GSK, {0x24, 0x1b, 0x20, 255}, {0x10, 0x0c, 0x10, 255});
         string nom = nombre_pj(pj);
         // retrato (gif animado si es el seleccionado) ajustado por contain (sin cortar)
