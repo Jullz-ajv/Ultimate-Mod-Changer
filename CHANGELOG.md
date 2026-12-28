@@ -18,6 +18,7 @@ Formato: versión más reciente arriba. Nunca borra nada (lo que sobra va a `_RE
 
 **PC (gestor)**
 - **Vista previa instantánea**: caché de miniaturas ya escaladas; revisitar un mod ya no re-escala la imagen cada vez.
+- **HUD de Personajes**: la pestaña Personajes ahora es lista de luchadores + panel con los slots C00–C07 en grande (oro = ocupado, rojo = choque, vacío = libre), en vez de la tabla tipo Excel. Doble clic en un slot o el botón 🎯 para elegir el mod.
 
 ## v3.1.3
 **Switch**
